@@ -1,7 +1,7 @@
 ﻿#define _CRT_SECURE_NO_WARNINGS
 
 #include <raylib.h>
-
+#include <raymath.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -55,7 +55,6 @@
 #define MAX_MAP_ROW 25
 #define MAX_MAP_COLUMN 25
 
-#define NUMBER_OF_BUTTONS 10
 
 #define NUMBER_OF_MUSIC 4
 
@@ -78,6 +77,7 @@ using namespace std;
 enum GameStates {
 
 	MENU,
+	MENU_CLEARING,
 	GAME_PREPARING,
 	GAME_CLEARING,
 	GAME_PLAYING,
@@ -130,9 +130,27 @@ enum ButtonData {
 	DISABLE_FLAG_MODE,
 	SOUND_EFFECT_VOLUME,
 	START_GAME,
-	RESTART_GAME
+	RESTART_GAME,
+	BACK_TO_MENU,
+	
+	END_BUTTON_NOT_USE
+};
+
+const char* GameStateText[] = {
+
+
+	"MENU",
+	"MENU_CLEARING",
+	"GAME_PREPARING",
+	"GAME_CLEARING",
+	"GAME_PLAYING",
+	"GAME_WON",
+	"GAME_LOST",
 
 };
+
+#define NUMBER_OF_BUTTONS END_BUTTON_NOT_USE+1
+
 
 typedef struct {
 
@@ -178,6 +196,7 @@ typedef struct {
 typedef struct {
 
 	int GameState;
+	int LastGameState;
 	double TimeSinceStart;
 	double GameTime;
 	int FlagMode;
@@ -221,6 +240,7 @@ Sound EnableFlag;
 Sound DisableFlag;
 Sound PlaceFlag;
 Sound PickFlag;
+Sound GeneralChooseButton;
 
 const char* BackgroundMusicNames[NUMBER_OF_MUSIC] = {
 	"HOME - DX7II",
@@ -278,27 +298,71 @@ void SetupNewGame() {
 	
 }
 
-float CalculateTextSize(Button currentButton) {
-
-	//float textScaleFactor = 1.0f * 32.0f / 30.0f / 30.0f;
-	Vector2 textVec = MeasureTextEx(GameDetailFont, currentButton.buttonContent, 32.0f, 1.0f);
-
-	float contentLen = (float)strlen(currentButton.buttonContent);
-
-	//float textSize = currentButton.mainButton.width * textScaleFactor / (powf(contentLen, 0.725f)) * currentButton.mainButton.height * 0.95f;
-
-	//printf("Text Size for %s: %f\n", currentButton.buttonContent, textSize);
-
-	float textWidthFactor = textVec.x  / currentButton.mainButton.width * 30.0f;
-	float textHeightFactor = textVec.y  / currentButton.mainButton.height * 30.0f;
-
-	// 1 char : 32.0f Font Size : 30.0f Width : 30.0f Height
-	// contentLen : x Font Size : a Width : b Height
-
-	float textSize = 32.0f * textWidthFactor * textHeightFactor;
+void TestFontSize(Rectangle currentRect, const char* text, Font currentFont) {
 
 
-	return textSize;
+	for (int i = 0; i < 100; i++) {
+
+		Vector2 tempTextVec_1 = MeasureTextEx(currentFont, text, (float) i + 1.0f, 1.0f);
+		Vector2 tempTextVec_2 = MeasureTextEx(currentFont, text, (float)i + 2.0f, 1.0f);
+
+		Vector2 textSizeComplement = {
+
+			.x = tempTextVec_2.x - tempTextVec_1.x,
+			.y = tempTextVec_2.y - tempTextVec_1.y
+
+		};
+
+		printf("Text Complement %d: %f %f\n", i, textSizeComplement.x, textSizeComplement.y);
+
+
+	}
+	printf("\n");
+
+}
+
+float CalculateTextSize(Button currentButton, float textScaleOffset) {
+
+	Vector2 tempTextVec_1 = MeasureTextEx(GameDetailFont, currentButton.buttonContent, 1.0f, 1.0f);
+	Vector2 tempTextVec_2 = MeasureTextEx(GameDetailFont, currentButton.buttonContent, 2.0f, 1.0f);
+
+	float widthComplement = tempTextVec_2.x - tempTextVec_1.x;
+	float heightComplement = tempTextVec_2.y - tempTextVec_1.y;
+	
+	float textSize = 0.0f;
+	
+	if (currentButton.mainButton.width <= currentButton.mainButton.height)
+		textSize = currentButton.mainButton.width / widthComplement;
+	else
+		textSize = currentButton.mainButton.height / heightComplement;
+	//printf("%s {buttonWidth: %f | textWidth: %f}\n\n", currentButton.buttonContent, currentButton.mainButton.width, textVec.x);
+
+	//printf("%s{ ordinalSize_Width: %d, ordinalSize_Height: %d }\n\n", currentButton.buttonContent, ordinalSize_width, ordinalSize_height);
+
+	//TestFontSize(currentButton.mainButton, currentButton.buttonContent, GameDetailFont);
+
+	Vector2 textVec = MeasureTextEx(GameDetailFont, currentButton.buttonContent, textSize, 1.0f);
+	Vector2 textPos = {
+		.x = currentButton.mainButton.x + currentButton.mainButton.width / 2.0f - textVec.x / 2.0f,
+		.y = currentButton.mainButton.y + currentButton.mainButton.height / 2.0f - textVec.y / 2.0f
+	};
+
+	if (textPos.y < currentButton.mainButton.y) {
+
+		textSize = textSize - (textVec.y - currentButton.mainButton.height) / heightComplement;
+
+	}
+
+	if (textPos.x < currentButton.mainButton.x) {
+
+		textSize = textSize - (textVec.x - currentButton.mainButton.width) / widthComplement;
+
+	}
+
+	if (textSize < 0.0f)
+		textSize = 0.0f;
+
+	return textSize * textScaleOffset;
 }
 
 void SetupButtons() {
@@ -333,13 +397,20 @@ void SetupButtons() {
 		.height = 45.0f,
 	};
 
+	Rectangle BackToMenuRec = {
+		.x = 0.0f,
+		.y = 0.0f,
+		.width = 75.0f,
+		.height = 45.0f,
+	};
+
 	Buttons[INCREASE_MAP_SIZE] = {
 		.mainButton = ChangeDataRec,
 		.buttonColor = LIGHTGRAY,
 		.buttonState = NONE,
 		.buttonVisibility = 1,
-		.timeSinceClick = 0.0f,
-		.timeSinceAppear = 0.0f,
+		.timeSinceClick = 0,
+		.timeSinceAppear = 0,
 		.buttonContent = ">",
 		.buttonUtility = CHANGE_VALUE,
 		.buttonData = INCREASE_MAP_SIZE
@@ -350,8 +421,8 @@ void SetupButtons() {
 		.buttonColor = LIGHTGRAY,
 		.buttonState = NONE,
 		.buttonVisibility = 1,
-		.timeSinceClick = 0.0f,
-		.timeSinceAppear = 0.0f,
+		.timeSinceClick = 0,
+		.timeSinceAppear = 0,
 		.buttonContent = "<",
 		.buttonUtility = CHANGE_VALUE,
 		.buttonData = DECREASE_MAP_SIZE
@@ -362,11 +433,11 @@ void SetupButtons() {
 		.buttonColor = RAYWHITE,
 		.buttonState = NONE,
 		.buttonVisibility = 1,
-		.timeSinceClick = 0.0f,
-		.timeSinceAppear = 0.0f,
+		.timeSinceClick = 0,
+		.timeSinceAppear = 0,
 		.buttonContent = "Start",
 		.buttonUtility = CHANGE_GAME_STATE,
-		.buttonData = GAME_PREPARING
+		.buttonData = START_GAME
 	};
 	
 	Buttons[RESTART_GAME] = {
@@ -374,8 +445,8 @@ void SetupButtons() {
 		.buttonColor = RE_START_BUTTON_COLOR,
 		.buttonState = NONE,
 		.buttonVisibility = 1,
-		.timeSinceClick = 0.0f,
-		.timeSinceAppear = 0.0f,
+		.timeSinceClick = 0,
+		.timeSinceAppear = 0,
 		.buttonContent = "Restart",
 		.buttonUtility = CHANGE_GAME_STATE,
 		.buttonData = RESTART_GAME
@@ -386,8 +457,8 @@ void SetupButtons() {
 		.buttonColor = ENABLE_FLAG_MODE_BUTTON_COLOR,
 		.buttonState = NONE,
 		.buttonVisibility = 1,
-		.timeSinceClick = 0.0f,
-		.timeSinceAppear = 0.0f,
+		.timeSinceClick = 0,
+		.timeSinceAppear = 0,
 		.buttonContent = "Flag",
 		.buttonUtility = CHANGE_VALUE,
 		.buttonData = ENABLE_FLAG_MODE
@@ -398,11 +469,23 @@ void SetupButtons() {
 		.buttonColor = DISABLE_FLAG_MODE_BUTTON_COLOR,
 		.buttonState = NONE,
 		.buttonVisibility = 0,
-		.timeSinceClick = 0.0f,
-		.timeSinceAppear = 0.0f,
+		.timeSinceClick = 0,
+		.timeSinceAppear = 0,
 		.buttonContent = "Flag",
 		.buttonUtility = CHANGE_VALUE,
 		.buttonData = DISABLE_FLAG_MODE
+	};
+	
+	Buttons[BACK_TO_MENU] = {
+		.mainButton = FlagModeRec,
+		.buttonColor = BLUE,
+		.buttonState = NONE,
+		.buttonVisibility = 0,
+		.timeSinceClick = 0,
+		.timeSinceAppear = 0,
+		.buttonContent = "Menu",
+		.buttonUtility = CHANGE_GAME_STATE,
+		.buttonData = BACK_TO_MENU
 	};
 	
 
@@ -471,14 +554,38 @@ void ChangeValue(Button *currentButton) {
 }
 
 void ChangeGameState(Button *currentButton) {
+	GameVar.LastGameState = GameVar.GameState;
 
 	switch (currentButton->buttonData) {
+
+	case BACK_TO_MENU:
+
+		PlaySound(GeneralChooseButton);
+		currentButton->buttonVisibility = 0;
+		Buttons[START_GAME].timeSinceAppear = GetTime() + 1;
+		GameVar.GameState = MENU;
+		GameVar.TimeSinceStart = GetTime() + 1;
+		break;
+
+	case START_GAME:
+		
+		PlaySound(GeneralChooseButton);
+		PlaySound(Clear);
+		
+		currentButton->buttonVisibility = 0;
+		Buttons[BACK_TO_MENU].timeSinceAppear = GetTime() + 3;
+		Buttons[ENABLE_FLAG_MODE].timeSinceAppear = GetTime() + 2.5;
+		GameVar.GameState = GAME_PREPARING;
+		SetupNewGame();
+		GameVar.TimeSinceStart = GetTime() + 2;
+		break;
 
 	case RESTART_GAME:
 		PlaySound(RestartButton);
 		PlaySound(Disappear);
 		GameVar.TimeSinceStart = GetTime();
-		currentButton->timeSinceAppear = GetTime();
+		//currentButton->timeSinceAppear = GetTime();
+		currentButton->buttonVisibility = 0;
 		GameVar.GameState = GAME_CLEARING;
 		break;
 
@@ -854,9 +961,24 @@ void DrawBackgroundBoard() {
 
 	};
 
+	float elapsedTime = (float)(GetTime() - GameVar.TimeSinceStart);
 
-	DrawRectangleV(Vector2{ boardPos.x, boardPos.y - 3.0f }, boardSize, GRAY);
-	DrawRectangleV(boardPos, boardSize, BEIGE);
+	if (GameVar.GameState == MENU)
+		elapsedTime += 1.0f;
+
+
+	float alpha = Clamp(elapsedTime / 0.5f, 0.0f, 1.0f);
+
+	if (GameVar.GameState == MENU)
+		alpha = 1.0f - alpha;
+	
+	if (GameVar.GameState == GAME_PLAYING || 
+		GameVar.GameState == GAME_CLEARING || 
+		(GameVar.GameState == GAME_PREPARING && (GameVar.LastGameState == GAME_LOST || GameVar.LastGameState == GAME_WON)))
+		alpha = 1.0f;
+	
+	DrawRectangleV(Vector2{ boardPos.x, boardPos.y - 3.0f }, boardSize, Fade(GRAY, alpha));
+	DrawRectangleV(boardPos, boardSize, Fade(BEIGE, alpha));
 
 
 
@@ -1140,6 +1262,9 @@ void ShowGameConfiguration() {
 
 void DrawPreparingMapTiles() {
 
+	if (GetTime() < GameVar.TimeSinceStart)
+		return;
+
 	Vector2 rectPosition;
 
 	Vector2 rectSize;
@@ -1203,8 +1328,18 @@ void DrawPreparingMapTiles() {
 			//	DrawBomb(Tiles[i][j]);
 		}
 	}
-	if (scaleFactor == 1.0f)
+
+	if (scaleFactor <= 0.025f) {
+
+		PlaySound(Restart);
+
+
+	}
+
+	if (scaleFactor == 1.0f) {
 		GameVar.GameState = GAME_PLAYING;
+
+	}
 }
 
 void DrawClearingMapTiles() {
@@ -1299,12 +1434,12 @@ void DrawClearingMapTiles() {
 		}
 	}
 	if (scaleFactor == 0.0f) {
-		GameVar.TimeSinceStart = GetTime();
+	//	GameVar.TimeSinceStart = GetTime();
 		GameVar.GameState = GAME_PREPARING;
 
 
 		SetupNewGame();
-		PlaySound(Restart);
+	//	PlaySound(Restart);
 
 	}
 }
@@ -1314,27 +1449,42 @@ void GetButtonsInCurrentState(int* indexOfButtons, int* buttonNumber) {
 	switch (GameVar.GameState) {
 
 	case MENU:
-		ChangeButtonPosition(&Buttons[START_GAME], Vector2{0.0f, (float)SCREEN_HEIGHT / 2.0f});
-		ChangeButtonPosition(&Buttons[INCREASE_MAP_SIZE], Vector2{ 240.0f, 10.0f });
-		ChangeButtonPosition(&Buttons[DECREASE_MAP_SIZE], Vector2{ 160.0f, 10.0f });
-		ChangeButtonPosition(&Buttons[RESTART_GAME], Vector2{ 400.0f, (float)(SCREEN_HEIGHT + MAP_HEIGHT + 110.0f) / 2.0f });
-		indexOfButtons[0] = DECREASE_MAP_SIZE;
-		indexOfButtons[1] = INCREASE_MAP_SIZE;
-		indexOfButtons[2] = RESTART_GAME;
-		indexOfButtons[3] = START_GAME;
-		*buttonNumber = 4;
-		break;
+		Buttons[START_GAME].buttonVisibility = 1;
 
-	case GAME_PLAYING:
-		ChangeButtonPosition(&Buttons[ENABLE_FLAG_MODE], Vector2{ 20.0f, (float)(SCREEN_HEIGHT + MAP_HEIGHT + 110.0f) / 2.0f });
-		ChangeButtonPosition(&Buttons[DISABLE_FLAG_MODE], Vector2{ 20.0f, (float)(SCREEN_HEIGHT + MAP_HEIGHT + 110.0f) / 2.0f });
-		indexOfButtons[0] = ENABLE_FLAG_MODE;
-		indexOfButtons[1] = DISABLE_FLAG_MODE;
+		ChangeButtonPosition(&Buttons[START_GAME], Vector2{0.0f, (float)SCREEN_HEIGHT / 2.0f});
+		ChangeButtonPosition(&Buttons[BACK_TO_MENU], Vector2{ (float)(SCREEN_WIDTH)-75.0f, (float)(SCREEN_HEIGHT + MAP_HEIGHT + 110.0f) / 2.0f });
+
+		indexOfButtons[0] = START_GAME;
+		indexOfButtons[1] = BACK_TO_MENU;
 		*buttonNumber = 2;
 		break;
 
-	case GAME_PREPARING:
+	case MENU_CLEARING:
 
+		Buttons[START_GAME].buttonVisibility = 0;
+
+		ChangeButtonPosition(&Buttons[START_GAME], Vector2{ 0.0f, (float)SCREEN_HEIGHT / 2.0f });
+
+		indexOfButtons[0] = START_GAME;
+
+		break;
+
+	case GAME_PLAYING:
+		Buttons[BACK_TO_MENU].buttonVisibility = 1;
+
+		ChangeButtonPosition(&Buttons[ENABLE_FLAG_MODE], Vector2{ 20.0f, (float)(SCREEN_HEIGHT + MAP_HEIGHT + 110.0f) / 2.0f });
+		ChangeButtonPosition(&Buttons[DISABLE_FLAG_MODE], Vector2{ 20.0f, (float)(SCREEN_HEIGHT + MAP_HEIGHT + 110.0f) / 2.0f });
+		ChangeButtonPosition(&Buttons[BACK_TO_MENU], Vector2{ (float)(SCREEN_WIDTH) - 75.0f, (float)(SCREEN_HEIGHT + MAP_HEIGHT + 110.0f) / 2.0f});
+		indexOfButtons[0] = ENABLE_FLAG_MODE;
+		indexOfButtons[1] = DISABLE_FLAG_MODE;
+		indexOfButtons[2] = START_GAME;
+		indexOfButtons[3] = BACK_TO_MENU;
+		*buttonNumber = 4;
+		break;
+
+	case GAME_PREPARING:
+		indexOfButtons[0] = START_GAME;
+		*buttonNumber = 1;
 		break;
 
 	case GAME_CLEARING:
@@ -1344,16 +1494,38 @@ void GetButtonsInCurrentState(int* indexOfButtons, int* buttonNumber) {
 		break;
 
 	default:
+		// GAME_WON AND GAME_LOST
+		Buttons[RESTART_GAME].buttonVisibility = 1;
+		Buttons[BACK_TO_MENU].buttonVisibility = 1;
+
 		ChangeButtonPosition(&Buttons[INCREASE_MAP_SIZE], Vector2{ 240.0f, 10.0f });
 		ChangeButtonPosition(&Buttons[DECREASE_MAP_SIZE], Vector2{ 160.0f, 10.0f });
 		ChangeButtonPosition(&Buttons[RESTART_GAME], Vector2{ 400.0f, (float)(SCREEN_HEIGHT + MAP_HEIGHT + 110.0f) / 2.0f });
 		indexOfButtons[0] = DECREASE_MAP_SIZE;
 		indexOfButtons[1] = INCREASE_MAP_SIZE;
 		indexOfButtons[2] = RESTART_GAME;
-		*buttonNumber = 3;
+		indexOfButtons[3] = BACK_TO_MENU;
+		*buttonNumber = 4;
 		break;
 
 	}
+
+
+
+}
+
+void DrawTextVisualization(Rectangle currentRect ,const char* text ,float textSize, Font currentFont) {
+
+	Vector2 size = MeasureTextEx(currentFont, text, textSize, 1.0f);
+
+	Vector2 position = {
+		.x = currentRect.x + currentRect.width / 2.0f - size.x / 2.0f,
+		.y = currentRect.y + currentRect.height / 2.0f - size.y / 2.0f
+	};
+
+
+
+	DrawRectangleV(position, size, RED);
 
 
 
@@ -1379,7 +1551,15 @@ void DrawButtons() {
 
 		};
 
-		float textSize = CalculateTextSize(Buttons[buttonIndex]);
+		float colorBrightnessFactor = 0.0f;
+		float textScaleOffset = 0.95f;
+		if (Buttons[buttonIndex].buttonState == IS_HOVERING) {
+			colorBrightnessFactor = 0.6f;
+			textScaleOffset -= (float)fabs( sin(GetTime()) ) * (float)fabs( cos(GetTime()) ) * 0.15f;
+			
+		}
+
+		float textSize = CalculateTextSize(Buttons[buttonIndex], textScaleOffset);
 
 		Vector2 textLenVec = MeasureTextEx(GameDetailFont, Buttons[buttonIndex].buttonContent, textSize, 1.0f);
 		
@@ -1388,19 +1568,15 @@ void DrawButtons() {
 			.y = Buttons[buttonIndex].mainButton.y + Buttons[buttonIndex].mainButton.height / 2.0f - textLenVec.y / 2.0f
 		};
 
-		float colorBrightnessFactor = 0.0f;
-
-		if (Buttons[buttonIndex].buttonState == IS_HOVERING)
-			colorBrightnessFactor = 0.6f;
-
-
+		
+		
 		Color buttonColor = ColorBrightness(Buttons[buttonIndex].buttonColor, colorBrightnessFactor);
 		float colorLerpFactor = (float)(GetTime() + 0.01 - Buttons[buttonIndex].timeSinceClick) / (BUTTON_COLOR_TRANSITION_TIME);
 		Color LerpColor = ColorBrightness(buttonColor, -0.6f);
 		
 		LerpColor = ColorLerp(LerpColor, buttonColor, colorLerpFactor);
 
-		float alpha = fabsf(1.0f - (float)(GetTime() - Buttons[buttonIndex].timeSinceAppear) / (BUTTON_DIS_APPEAR_TRANSITION_TIME));
+		float alpha = (float)(GetTime() - Buttons[buttonIndex].timeSinceAppear) / (BUTTON_DIS_APPEAR_TRANSITION_TIME);
 		
 		if (!Buttons[buttonIndex].buttonVisibility) {
 			//printf("%s Visibility: %f\n", Buttons[buttonIndex].buttonContent, alpha);
@@ -1411,15 +1587,72 @@ void DrawButtons() {
 		LerpColor = Fade(LerpColor, alpha);
 
 		//printf("Alpha: %f\n", alpha);
+		//if(buttonIndex == RESTART_GAME)
+		//	printf("%s Text Size: %f\n\n", Buttons[RESTART_GAME].buttonContent, textSize);
+
 
 		DrawRectangleRec(outlineRect, Fade(BLACK, alpha - 0.59f));
 
 		DrawRectangleRec(Buttons[buttonIndex].mainButton, LerpColor);
 
+		//DrawTextVisualization(Buttons[buttonIndex].mainButton, Buttons[buttonIndex].buttonContent, textSize, GameDetailFont);
+
 		DrawTextEx(GameDetailFont, Buttons[buttonIndex].buttonContent, textPos, textSize, 1.0f, Fade(BLACK, alpha));
 
-
 	}
+
+}
+
+void DrawMenuForFun() {
+
+	
+
+	Vector2 rectSize = {
+		.x = 300.0f,
+		.y = (float)SCREEN_HEIGHT * (float)(GetTime() - GameVar.TimeSinceStart) / 1.5f
+	};
+	
+	
+	float elapsedTime = (float)(GetTime() - GameVar.TimeSinceStart + 1);
+
+	Vector2 outlineRectSize = {
+		.x = 2.0f,
+		.y = (float) SCREEN_HEIGHT
+
+	};
+	
+	if (GameVar.GameState == MENU)
+		elapsedTime -= 0.75f;
+	
+	if (GameVar.GameState == GAME_PREPARING)
+		elapsedTime += 0.35f;
+
+	float outlineAlpha = Clamp(elapsedTime / 0.75f, 0.0f, 1.0f);
+	float textAlpha = Clamp((elapsedTime - 0.35f) / 1.5f, 0.0f, 1.0f);
+
+	if (GameVar.GameState == GAME_PREPARING) {
+
+		rectSize.y = (float)SCREEN_HEIGHT - (float)(SCREEN_HEIGHT * elapsedTime / 0.5f);
+		outlineAlpha = 1.0f - outlineAlpha;
+		textAlpha = 1.0f - (float)sqrt(textAlpha) * 3.0f;
+	}
+
+	if (rectSize.y > (float)SCREEN_HEIGHT)
+		rectSize.y = (float)SCREEN_HEIGHT;
+
+	Vector2 textPos = {
+		.x = 10.0f,
+		.y = 10.0f
+	};
+
+	
+	DrawRectangleV(Vector2{ 300.0f, 0.0f}, outlineRectSize, Fade(BLACK, outlineAlpha));
+	DrawRectangleV(Vector2{0.0f, 0.0f,}, rectSize, Fade(DARKBLUE, 0.6f));
+	DrawTextEx(GameDetailFont, "Minesweeper\nOn Raylib", Vector2AddValue(textPos, 2.0f), 50.0f, 1.0f, Fade(BLACK, textAlpha));
+	DrawTextEx(GameDetailFont, "Minesweeper\nOn Raylib", textPos, 50.0f, 1.0f, Fade(DARKBLUE, textAlpha));
+	
+	
+	
 
 }
 
@@ -1432,27 +1665,38 @@ void DrawScene() {
 	
 	switch (GameVar.GameState) {
 
+	case MENU:
+		DrawMenuForFun();
+		DrawBackgroundBoard();
+		break;
+
 	case GAME_PREPARING:
+		DrawMenuForFun();
+		DrawBackgroundBoard();
 		DrawPreparingMapTiles();
 		break;
 
 	case GAME_CLEARING:
+		DrawBackgroundBoard();
 		DrawClearingMapTiles();
 		break;
 
 
 	default:
+		// GAME_WON AND GAME_LOST
 		DrawMapTiles();
 
 		DrawMapTileEffects();
+		
+		ShowGameDetails();
+
 		break;
 
 	
 	}
 	//ShowDebug();
-
-	ShowGameDetails();
-
+	
+	
 	if (IsRestartPossible())
 		ShowGameConfiguration();
 
@@ -1511,11 +1755,11 @@ void GenerateBombTiles(int chosenY, int chosenX) {
 		//bombsInThisRow = GetRandomValue(0, 2);
 		bombsInThisRow = GetRandomValue(0, MapData.column / 2 + GetRandomValue(-1,1));
 
-		if (GameVar.MapSize == 1)
+		if (bombsInThisRow < 0)
 			bombsInThisRow = 0;
 
 		//printf(GREEN_TEXT_COLOR "bomb in row %d: %d bombs\n" DEFAULT_TEXT_COLOR, i, bombsInThisRow);
-		MapData.numberOfBombs += bombsInThisRow;
+		//MapData.numberOfBombs += bombsInThisRow;
 
 		ShuffleArray(Columns);
 
@@ -1524,9 +1768,9 @@ void GenerateBombTiles(int chosenY, int chosenX) {
 			int randomColumn = Columns[j];
 
 			if (i >= chosenY - 1 && i <= chosenY + 1 && randomColumn >= chosenX - 1 && randomColumn <= chosenX + 1) {
-				MapData.numberOfBombs--;
 				continue;
 			}
+			MapData.numberOfBombs++;
 			//printf("row: %d | random row: %d\n", i, randomColumn);
 
 			Tiles[i][randomColumn].tileValue = BOMB_TILE;
@@ -1623,6 +1867,7 @@ void RevealTiles(int y, int x) {
 	if (IsOutOfMapBound(y, x) || Tiles[y][x].tileState == IS_CLICKED){
 		return;
 	}
+
 	if (Tiles[y][x].tileValue == BOMB_TILE) {
 		GameVar.GameState = GAME_LOST;
 		RevealAllBombs(y, x);
@@ -1677,10 +1922,10 @@ void CheckTileStates() {
 	if (GameVar.GameState != GAME_PLAYING)
 		return;
 
-	if (IsWon())
+	if (IsWon()) {
 		GameVar.GameState = GAME_WON;
-
-
+		return;
+	}
 	Vector2 mousePosition = GetMousePosition();
 
 	for (int i = 0; i < MapData.row; i++) {
@@ -1826,34 +2071,7 @@ void CheckButtons(double* timeSincePress) {
 	int buttonNumber = 0;
 	Vector2 mousePosition = GetMousePosition();
 
-	//switch (GameVar.GameState) {
-
-	//case GAME_PLAYING:
-	//	indexOfButtons[0] = ENABLE_FLAG_MODE;
-	//	indexOfButtons[1] = DISABLE_FLAG_MODE;
-	//	buttonNumber = 2;
-	//	break;
-
-	//case GAME_LOST:
-	//	indexOfButtons[0] = INCREASE_MAP_SIZE;
-	//	indexOfButtons[1] = DECREASE_MAP_SIZE;
-	//	indexOfButtons[2] = RESTART_GAME;
-	//	
-	//	buttonNumber = 3;
-	//	break;
-
-	//case GAME_WON:
-	//	indexOfButtons[0] = INCREASE_MAP_SIZE;
-	//	indexOfButtons[1] = DECREASE_MAP_SIZE;
-	//	indexOfButtons[2] = RESTART_GAME;
-	//	
-	//	buttonNumber = 3;
-	//	break;
-	//
-	//}
-
 	GetButtonsInCurrentState(indexOfButtons, &buttonNumber);
-
 
 	for (int i = 0; i < buttonNumber; i++) {
 
@@ -1933,6 +2151,7 @@ void CheckAndLoadSounds() {
 		&DisableFlag,
 		&PlaceFlag,
 		&PickFlag,
+		&GeneralChooseButton,
 
 	};
 
@@ -1949,6 +2168,7 @@ void CheckAndLoadSounds() {
 		"Disable Flag",
 		"Place Flag",
 		"Pick Flag",
+		"General Choosing Button",
 
 	};
 
@@ -1965,6 +2185,7 @@ void CheckAndLoadSounds() {
 		"./Sounds/flag_disable.mp3",
 		"./Sounds/flag_place.mp3",
 		"./Sounds/flag_pick.mp3",
+		"./Sounds/general_choose_button.mp3",
 
 	};
 
@@ -1973,7 +2194,7 @@ void CheckAndLoadSounds() {
 		1.5f,
 		1.95f,
 		0.7f,
-		0.5f,
+		0.7f,
 		0.5f,
 		1.0f,
 		0.7f,
@@ -1982,6 +2203,7 @@ void CheckAndLoadSounds() {
 		0.1f,
 		0.5f,
 		1.95f,
+		1.0f,
 
 	};
 
@@ -2056,6 +2278,7 @@ void UnloadAllSounds() {
 	UnloadSound(DisableFlag);
 	UnloadSound(PlaceFlag);
 	UnloadSound(PickFlag);
+	UnloadSound(GeneralChooseButton);
 
 	UnloadMusicStream(BackgroundMusic[0]);
 	UnloadMusicStream(BackgroundMusic[1]);
@@ -2100,9 +2323,50 @@ void UnloadAllFonts() {
 	UnloadFont(GameDetailFont);
 }
 
+void TextScalingKeysCheck() {
+	float increaseScale = 1.0f;
+	if (IsKeyDown(KEY_PERIOD)) {
+
+		for (int i = 0; i < NUMBER_OF_BUTTONS; i++) {
+
+			Buttons[i].mainButton.width += increaseScale;
+		}
+
+	}
+
+	if (IsKeyDown(KEY_COMMA)) {
+
+		for (int i = 0; i < NUMBER_OF_BUTTONS; i++) {
+
+			Buttons[i].mainButton.width -= increaseScale;
+
+		}
+	}
+
+	if (IsKeyDown(KEY_PERIOD) && IsKeyDown(KEY_LEFT_SHIFT)) {
+
+		for (int i = 0; i < NUMBER_OF_BUTTONS; i++) {
+
+			Buttons[i].mainButton.height += increaseScale;
+		}
+
+	}
+
+	if (IsKeyDown(KEY_COMMA) && IsKeyDown(KEY_LEFT_SHIFT)) {
+
+		for (int i = 0; i < NUMBER_OF_BUTTONS; i++) {
+
+			Buttons[i].mainButton.height -= increaseScale;
+
+		}
+	}
+
+
+}
 
 void TemporaryKeysCheck(double *timeSincePress) {
 
+	TextScalingKeysCheck();
 
 	if (IsKeyPressed(KEY_R) && IsRestartPossible()) {
 		ProcessButtonUtility(&Buttons[RESTART_GAME], timeSincePress);
@@ -2120,36 +2384,36 @@ void TemporaryKeysCheck(double *timeSincePress) {
 		ProcessButtonUtility(&Buttons[DECREASE_MAP_SIZE], timeSincePress);
 	}
 	
+	if (GetTime() - (*timeSincePress) < 0.265)
+		return;
+	
 	if (IsKeyPressed(KEY_M)) {
 
-		if (GetTime() - (*timeSincePress) > 0.265)
-		{
-			*timeSincePress = GetTime();
-			if (GameVar.PlayBackgroundMusic)
-				GameVar.PlayBackgroundMusic = 0;
-			else
-				GameVar.PlayBackgroundMusic = 1;
+		*timeSincePress = GetTime();
 
-		}
+		if (GameVar.PlayBackgroundMusic)
+			GameVar.PlayBackgroundMusic = 0;
+		else
+			GameVar.PlayBackgroundMusic = 1;
+	
 	}
 	
+
+	
 	if (IsKeyPressed(KEY_SPACE)) {
+		*timeSincePress = GetTime();
 
-		if (GetTime() - (*timeSincePress) > 0.265)
-		{			
-			if (GameVar.FlagMode) {
+		if (GameVar.FlagMode) {
 
-				ProcessButtonUtility(&Buttons[DISABLE_FLAG_MODE], timeSincePress);
-
-			}
-			else {
-
-				ProcessButtonUtility(&Buttons[ENABLE_FLAG_MODE], timeSincePress);
-
-			}
-
+			ProcessButtonUtility(&Buttons[DISABLE_FLAG_MODE], timeSincePress);
 
 		}
+		else {
+
+			ProcessButtonUtility(&Buttons[ENABLE_FLAG_MODE], timeSincePress);
+
+		}
+
 	}
 
 
@@ -2192,10 +2456,10 @@ void PrintDebug() {
 	//printf(CLEAR_IN_LINE "Tiles[0][0] Click time: %lf\n", Tiles[0][0].timeSinceClick);
 	//printf(CLEAR_IN_LINE "Revealed Tiles: %d\n", MapData.correctRevealedTiles);
 
-	//printf(CLEAR_IN_LINE "Game State: %d\n", GameVar.GameState);
-	//printf(CLEAR_IN_LINE "Correct Revealed Tiles: %d\n", MapData.correctRevealedTiles);
-	//printf(CLEAR_IN_LINE "Number Of Bombs: %d\n", MapData.numberOfBombs);
-	//printf(CLEAR_UNTIL_END RESET_CURSOR_POSITION);
+	//printf(CLEAR_IN_LINE "Game State: %s\n", GameStateText[GameVar.GameState]);
+	printf(CLEAR_IN_LINE "Correct Revealed Tiles: %d\n", MapData.correctRevealedTiles);
+	printf(CLEAR_IN_LINE "Number Of Bombs: %d\n", MapData.numberOfBombs);
+	printf(CLEAR_UNTIL_END RESET_CURSOR_POSITION);
 
 
 }
@@ -2292,9 +2556,7 @@ int main() {
 	//printf(RESET_CURSOR_POSITION CLEAR_UNTIL_END);
 
 	double timeSincePress = GetTime();
-
 	
-
 	while (!WindowShouldClose()) {
 
 		if (GameVar.PlayBackgroundMusic) {
@@ -2311,7 +2573,6 @@ int main() {
 		DrawScene();
 
 		PrintDebug();
-
 	}
 
 	UnloadResources();
